@@ -21,7 +21,7 @@ export async function handleJpm({ client, args, reply, sendText, isOwner }) {
   let success = 0;
   let failed = 0;
   for (const g of groups) {
-    const jid = g.id || g.jid;
+    const jid = g.jid || g.id;
     if (!jid) continue;
     try {
       await sendText(jid, message);

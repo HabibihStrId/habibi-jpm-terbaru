@@ -6,7 +6,7 @@ import { setting } from '../setting.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MENU_IMAGE_PATH = path.resolve(__dirname, '../assets/menu.jpg');
 
-export async function handleMenu({ client, chatId, reply, prefix, verifiedQuoted }) {
+export async function handleMenu({ client, chatId, reply, prefix, verifiedContextInfo }) {
   const p = prefix || setting.prefixes[0];
   const text = [
     `*${setting.botName}*`,
@@ -24,10 +24,16 @@ export async function handleMenu({ client, chatId, reply, prefix, verifiedQuoted
     `• ${p}swch <teks> — Kirim Status Saluran (Owner)`,
   ].join('\n');
 
-  if (fs.existsSync(MENU_IMAGE_PATH) && typeof client?.sendMessage === 'function') {
+  if (fs.existsSync(MENU_IMAGE_PATH)) {
     try {
       const image = fs.readFileSync(MENU_IMAGE_PATH);
-      return await client.sendMessage(chatId, { image, caption: text }, verifiedQuoted ? { quoted: verifiedQuoted } : undefined);
+      return await client.message.send(chatId, {
+        type: 'image',
+        media: image,
+        mimetype: 'image/jpeg',
+        caption: text,
+        ...(verifiedContextInfo ? { contextInfo: verifiedContextInfo } : {}),
+      });
     } catch {
       // Fallback ke teks biasa jika gagal kirim gambar
     }

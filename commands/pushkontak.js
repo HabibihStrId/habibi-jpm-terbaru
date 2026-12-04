@@ -19,14 +19,8 @@ export async function handlePushkontak({ client, args, reply, sendText, isOwner,
     return reply('Format salah. Contoh:\n• Di dalam grup: `.pushkontak Halo kak`\n• Dari private chat: `.pushkontak 120363xxx@g.us|Halo kak`');
   }
 
-  let participants = [];
-  if (typeof client.group?.metadata === 'function') {
-    const meta = await client.group.metadata(targetGc);
-    participants = meta?.participants || [];
-  } else if (typeof client.groupMetadata === 'function') {
-    const meta = await client.groupMetadata(targetGc);
-    participants = meta?.participants || [];
-  }
+  const meta = await client.group.queryGroupMetadata(targetGc);
+  const participants = meta?.participants || [];
 
   if (!participants.length) {
     return reply('Gagal mengambil daftar anggota grup.');
@@ -37,7 +31,7 @@ export async function handlePushkontak({ client, args, reply, sendText, isOwner,
   let success = 0;
   let failed = 0;
   for (const p of participants) {
-    const jid = p.id || p.jid;
+    const jid = p.phoneNumber || p.jid;
     if (!jid || jid.includes(setting.botNumber)) continue;
     try {
       await sendText(jid, message);

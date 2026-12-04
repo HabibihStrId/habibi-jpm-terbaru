@@ -33,70 +33,85 @@ export async function startBot() {
 
   activeClient = client;
 
+  const usePairing = Boolean(PAIRING_NUMBER && !PAIRING_NUMBER.includes('xxxxxx'));
   let pairingRequested = false;
-  const handleQrOrPairing = async (qr) => {
-    if (PAIRING_NUMBER && !pairingRequested) {
+
+  if (usePairing) {
+    const requestCode = async () => {
+      if (pairingRequested) return;
       pairingRequested = true;
       try {
         const cleanNum = PAIRING_NUMBER.replace(/[^0-9]/g, '');
-        const code = typeof client.auth?.requestPairingCode === 'function'
-          ? await client.auth.requestPairingCode(cleanNum)
-          : await client.requestPairingCode?.(cleanNum);
-        console.log(`[${SESSION_NAME}] Pairing Code: ${code}`);
+        console.log(`[${SESSION_NAME}] Meminta Pairing Code untuk ${cleanNum}...`);
+        await client.auth.requestPairingCode(cleanNum);
       } catch (err) {
         console.error(`[${SESSION_NAME}] Gagal meminta Pairing Code:`, err?.message || err);
       }
-      return;
-    }
+    };
 
-    if (qr) {
+    client.once('auth_qr', requestCode);
+    client.once('auth_pairing_required', requestCode);
+    client.on('auth_pairing_code', ({ code }) => {
+      console.log(`\n[${SESSION_NAME}] PAIRING CODE: ${code}\n`);
+    });
+  } else {
+    client.on('auth_qr', ({ qr }) => {
       console.log(`[${SESSION_NAME}] Scan QR Code di bawah ini:`);
       qrcode.generate(qr, { small: true });
+    });
+  }
+
+  client.on('auth_paired', ({ credentials }) => {
+    console.log(`[${SESSION_NAME}] Berhasil paired sebagai: ${credentials?.meJid || 'unknown'}`);
+  });
+
+  client.on('connection', ({ status, reason }) => {
+    if (status === 'open') {
+      reconnectAttempt = 0;
+      console.log(`[${SESSION_NAME}] Berhasil terhubung dan siap 24/7!`);
+    } else if (status === 'close') {
+      console.warn(`[${SESSION_NAME}] Koneksi terputus:`, reason || 'unknown');
+      scheduleReconnect();
     }
-  };
-
-  client.on?.('qr', handleQrOrPairing);
-  client.on?.('auth.qr', handleQrOrPairing);
-
-  client.on?.('open', () => {
-    reconnectAttempt = 0;
-    console.log(`[${SESSION_NAME}] Berhasil terhubung!`);
   });
 
-  client.on?.('close', (reason) => {
-    console.warn(`[${SESSION_NAME}] Koneksi terputus:`, reason || 'unknown');
-    scheduleReconnect();
-  });
-
-  const verifiedQuoted = setting.useVerifiedQuote
+  const verifiedContextInfo = setting.useVerifiedQuote
     ? {
-        key: {
-          fromMe: false,
-          participant: '0@s.whatsapp.net',
-          remoteJid: 'status@broadcast',
-        },
-        message: {
+        stanzaId: '3EB0HABIBIZAPO0001',
+        participant: '0@s.whatsapp.net',
+        remoteJid: 'status@broadcast',
+        quotedMessage: {
           conversation: `${setting.botName} ✓`,
         },
       }
     : undefined;
 
-  const sendText = async (jid, text, options = {}) => {
-    const content = { text, ...options };
-    if (typeof client.sendMessage === 'function') {
-      return await client.sendMessage(jid, content, verifiedQuoted ? { quoted: verifiedQuoted } : undefined);
-    }
-    if (typeof client.message?.sendText === 'function') {
-      return await client.message.sendText(jid, text);
-    }
+  const sendText = async (jid, text) => {
+    return await client.message.send(jid, {
+      type: 'text',
+      text,
+      ...(verifiedContextInfo ? { contextInfo: verifiedContextInfo } : {}),
+    });
   };
 
-  client.on?.('message', async (msg) => {
+  client.on('message', async (event) => {
     try {
-      const text = (msg?.text || msg?.body || msg?.message?.conversation || '').trim();
-      const chatId = msg?.chatId || msg?.from || msg?.key?.remoteJid;
-      const sender = (msg?.sender || msg?.participant || chatId || '').split('@')[0].split(':')[0];
-      if (!text || !chatId) return;
+      const msg = event?.message;
+      const key = event?.key;
+      const chatId = key?.remoteJid;
+      if (!msg || !chatId) return;
+
+      const text = (
+        msg.conversation ||
+        msg.extendedTextMessage?.text ||
+        msg.imageMessage?.caption ||
+        msg.videoMessage?.caption ||
+        ''
+      ).trim();
+      if (!text) return;
+
+      const rawSender = key.participantAlt || key.participant || chatId;
+      const sender = rawSender.split('@')[0].split(':')[0];
 
       const prefix = setting.prefixes.find((p) => text.startsWith(p));
       if (!prefix) return;
@@ -105,9 +120,9 @@ export async function startBot() {
       const cmd = (rawCmd || '').toLowerCase();
       if (!cmd) return;
 
-      const isOwner = sender === setting.ownerNumber || sender === setting.devNumber;
+      const isOwner = key.fromMe || sender === setting.ownerNumber || sender === setting.devNumber;
       const reply = (replyText) => sendText(chatId, replyText);
-      const ctx = { client, msg, args, prefix, chatId, sender, isOwner, reply, sendText, verifiedQuoted };
+      const ctx = { client, event, msg, args, prefix, chatId, sender, isOwner, reply, sendText, verifiedContextInfo };
 
       if (cmd === 'menu' || cmd === 'help') return await handleMenu(ctx);
       if (cmd === 'ping') return await handlePing(ctx);
@@ -121,15 +136,7 @@ export async function startBot() {
     }
   });
 
-  if (typeof client.connect === 'function') {
-    const connectPromise = client.connect();
-    if (PAIRING_NUMBER) {
-      setTimeout(() => {
-        if (!pairingRequested) handleQrOrPairing(null);
-      }, 3000);
-    }
-    await connectPromise;
-  }
+  await client.connect();
 }
 
 function scheduleReconnect() {

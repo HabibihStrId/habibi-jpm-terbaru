@@ -1,10 +1,6 @@
 export async function getJoinedGroups(client) {
-  if (typeof client.group?.list === 'function') {
-    return await client.group.list();
-  }
-  if (typeof client.groupFetchAllParticipating === 'function') {
-    const res = await client.groupFetchAllParticipating();
-    return Object.values(res || {});
+  if (typeof client.group?.queryAllGroups === 'function') {
+    return await client.group.queryAllGroups();
   }
   return [];
 }
@@ -18,8 +14,8 @@ export async function handleListGc({ client, reply, isOwner }) {
   }
 
   const lines = groups.map((g, i) => {
-    const jid = g.id || g.jid || '-';
-    const name = g.subject || g.name || 'Tanpa Nama';
+    const jid = g.jid || g.id || '-';
+    const name = g.subject || 'Tanpa Nama';
     return `${i + 1}. *${name}*\n   ID: \`${jid}\``;
   });
 
