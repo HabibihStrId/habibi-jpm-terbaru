@@ -99,7 +99,7 @@ export async function startBot() {
 
       const isOwner = sender === setting.ownerNumber || sender === setting.devNumber;
       const reply = (replyText) => sendText(chatId, replyText);
-      const ctx = { client, msg, args, prefix, chatId, sender, isOwner, reply, sendText };
+      const ctx = { client, msg, args, prefix, chatId, sender, isOwner, reply, sendText, verifiedQuoted };
 
       if (cmd === 'menu' || cmd === 'help') return await handleMenu(ctx);
       if (cmd === 'ping') return await handlePing(ctx);
