@@ -31,15 +31,9 @@ export async function handleSwgc({ client, args, reply, isOwner, chatId, sender 
   };
 
   try {
-    if (typeof client.relayMessage === 'function') {
-      await client.relayMessage(targetGc, payload, {});
-    } else if (typeof client.sendMessage === 'function') {
-      await client.sendMessage(targetGc, payload);
-    } else {
-      return reply('Metode pengiriman groupStatusMessageV2 tidak tersedia di client.');
-    }
+    await client.message.send(targetGc, payload);
     await reply(`SWGC berhasil dikirim ke \`${targetGc}\`.`);
   } catch (err) {
-    await reply(`Gagal mengirim SWGC (kemungkinan ditolak server/grup dikunci): ${err?.message || err}`);
+    await reply(`Gagal mengirim SWGC: ${err?.message || err}`);
   }
 }

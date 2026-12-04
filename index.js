@@ -14,6 +14,38 @@ const DB_PATH = process.env.DB_PATH || './session.db';
 const PAIRING_NUMBER = process.env.PAIRING_NUMBER || (setting.loginMethod === 'pairing' ? setting.botNumber : '');
 const MAX_RECONNECT_DELAY_MS = 30_000;
 
+const C = {
+  reset: '\x1b[0m',
+  bold: '\x1b[1m',
+  cyan: '\x1b[36m',
+  magenta: '\x1b[35m',
+  pink: '\x1b[95m',
+  yellow: '\x1b[33m',
+  green: '\x1b[32m',
+  red: '\x1b[31m',
+  gray: '\x1b[90m',
+};
+
+function ts() {
+  return new Date().toISOString().replace('T', ' ').slice(0, 19);
+}
+
+const log = {
+  info: (msg) => console.log(`${C.gray}[${ts()}]${C.reset} ${C.cyan}INFO${C.reset}  [${SESSION_NAME}] ${msg}`),
+  ok: (msg) => console.log(`${C.gray}[${ts()}]${C.reset} ${C.green}✔${C.reset}     [${SESSION_NAME}] ${msg}`),
+  warn: (msg) => console.log(`${C.gray}[${ts()}]${C.reset} ${C.yellow}⚠${C.reset}     [${SESSION_NAME}] ${msg}`),
+  err: (msg) => console.error(`${C.gray}[${ts()}]${C.reset} ${C.red}✖${C.reset}     [${SESSION_NAME}] ${msg}`),
+};
+
+function printBanner() {
+  console.log('');
+  console.log(`  ${C.pink}▄▀▀▀▄${C.reset}  ${C.bold}${C.cyan}[ ${SESSION_NAME.toUpperCase()} ]${C.reset}`);
+  console.log(`  ${C.pink}█ ▀ █${C.reset}  ${C.gray}═══════════════${C.reset}`);
+  console.log(`  ${C.pink}▀▄▄▄▀${C.reset}  ${C.magenta}DEV   ${C.reset} ${C.gray}»${C.reset} ${C.yellow}${setting.devNumber}${C.reset}`);
+  console.log(`         ${C.magenta}ENGINE${C.reset} ${C.gray}»${C.reset} ${C.green}zapo-js${C.reset}`);
+  console.log('');
+}
+
 let reconnectAttempt = 0;
 let reconnectTimer = null;
 let isShuttingDown = false;
@@ -22,14 +54,16 @@ let activeClient = null;
 export async function startBot() {
   if (isShuttingDown) return;
 
-  console.log(`[${SESSION_NAME}] Menghubungkan ke WhatsApp...`);
+  printBanner();
+  log.info('Menghubungkan ke WhatsApp...');
 
   const zapo = await import('zapo-js');
   const WaClient = zapo.WaClient || zapo.default?.WaClient;
+  const waLogger = new zapo.ConsoleLogger('error');
 
   const sqlite = createSqliteStore({ path: DB_PATH });
   const store = zapo.createStore({ backend: sqlite });
-  const client = new WaClient({ sessionId: SESSION_NAME, store });
+  const client = new WaClient({ sessionId: SESSION_NAME, store }, waLogger);
 
   activeClient = client;
 
@@ -42,56 +76,59 @@ export async function startBot() {
       pairingRequested = true;
       try {
         const cleanNum = PAIRING_NUMBER.replace(/[^0-9]/g, '');
-        console.log(`[${SESSION_NAME}] Meminta Pairing Code untuk ${cleanNum}...`);
+        log.info(`Meminta Pairing Code untuk ${cleanNum}...`);
         await client.auth.requestPairingCode(cleanNum);
       } catch (err) {
-        console.error(`[${SESSION_NAME}] Gagal meminta Pairing Code:`, err?.message || err);
+        log.err(`Gagal meminta Pairing Code: ${err?.message || err}`);
       }
     };
 
     client.once('auth_qr', requestCode);
     client.once('auth_pairing_required', requestCode);
     client.on('auth_pairing_code', ({ code }) => {
-      console.log(`\n[${SESSION_NAME}] PAIRING CODE: ${code}\n`);
+      console.log(`\n  ${C.bold}${C.green}PAIRING CODE » ${C.yellow}${code}${C.reset}\n`);
     });
   } else {
     client.on('auth_qr', ({ qr }) => {
-      console.log(`[${SESSION_NAME}] Scan QR Code di bawah ini:`);
+      log.warn('Scan QR Code di bawah ini:');
       qrcode.generate(qr, { small: true });
     });
   }
 
   client.on('auth_paired', ({ credentials }) => {
-    console.log(`[${SESSION_NAME}] Berhasil paired sebagai: ${credentials?.meJid || 'unknown'}`);
+    log.ok(`Berhasil login sebagai: ${credentials?.meJid || 'unknown'}`);
   });
 
   client.on('connection', ({ status, reason }) => {
     if (status === 'open') {
       reconnectAttempt = 0;
-      console.log(`[${SESSION_NAME}] Berhasil terhubung dan siap 24/7!`);
+      log.ok('Berhasil terhubung dan siap 24/7!');
     } else if (status === 'close') {
-      console.warn(`[${SESSION_NAME}] Koneksi terputus:`, reason || 'unknown');
+      log.warn(`Nomor/koneksi terputus: ${reason || 'unknown'}`);
       scheduleReconnect();
     }
   });
 
-  const verifiedContextInfo = setting.useVerifiedQuote
+  const verifiedQuote = setting.useVerifiedQuote
     ? {
-        stanzaId: '3EB0HABIBIZAPO0001',
-        participant: '0@s.whatsapp.net',
-        remoteJid: 'status@broadcast',
-        quotedMessage: {
+        key: {
+          id: '3EB0HABIBIZAPO0001',
+          fromMe: false,
+          participant: '0@s.whatsapp.net',
+          remoteJid: 'status@broadcast',
+        },
+        message: {
           conversation: `${setting.botName} ✓`,
         },
       }
     : undefined;
 
   const sendText = async (jid, text) => {
-    return await client.message.send(jid, {
-      type: 'text',
-      text,
-      ...(verifiedContextInfo ? { contextInfo: verifiedContextInfo } : {}),
-    });
+    return await client.message.send(
+      jid,
+      { type: 'text', text },
+      verifiedQuote ? { quote: verifiedQuote } : undefined
+    );
   };
 
   client.on('message', async (event) => {
@@ -122,7 +159,9 @@ export async function startBot() {
 
       const isOwner = key.fromMe || sender === setting.ownerNumber || sender === setting.devNumber;
       const reply = (replyText) => sendText(chatId, replyText);
-      const ctx = { client, event, msg, args, prefix, chatId, sender, isOwner, reply, sendText, verifiedContextInfo };
+      const ctx = { client, event, msg, args, prefix, chatId, sender, isOwner, reply, sendText, verifiedQuote };
+
+      log.info(`Command ${prefix}${cmd} dari ${sender}`);
 
       if (cmd === 'menu' || cmd === 'help') return await handleMenu(ctx);
       if (cmd === 'ping') return await handlePing(ctx);
@@ -132,7 +171,7 @@ export async function startBot() {
       if (cmd === 'swgc') return await handleSwgc(ctx);
       if (cmd === 'swch') return await handleSwch(ctx);
     } catch (err) {
-      console.error(`[${SESSION_NAME}] Gagal memproses pesan:`, err?.message || err);
+      log.err(`Gagal memproses pesan: ${err?.message || err}`);
     }
   });
 
@@ -144,31 +183,31 @@ function scheduleReconnect() {
 
   reconnectAttempt += 1;
   const delay = Math.min(2000 * Math.pow(1.5, reconnectAttempt - 1), MAX_RECONNECT_DELAY_MS);
-  console.log(`[${SESSION_NAME}] Mencoba reconnect ke-${reconnectAttempt} dalam ${Math.round(delay / 1000)} detik...`);
+  log.info(`Mencoba reconnect ke-${reconnectAttempt} dalam ${Math.round(delay / 1000)} detik...`);
 
   reconnectTimer = setTimeout(async () => {
     reconnectTimer = null;
     try {
       await startBot();
     } catch (err) {
-      console.error(`[${SESSION_NAME}] Reconnect gagal:`, err?.message || err);
+      log.err(`Reconnect gagal: ${err?.message || err}`);
       scheduleReconnect();
     }
   }, delay);
 }
 
 process.on('uncaughtException', (err) => {
-  console.error(`[${SESSION_NAME}] Uncaught Exception:`, err?.stack || err);
+  log.err(`Uncaught Exception: ${err?.stack || err}`);
 });
 
 process.on('unhandledRejection', (reason) => {
-  console.error(`[${SESSION_NAME}] Unhandled Rejection:`, reason);
+  log.err(`Unhandled Rejection: ${reason}`);
 });
 
 export async function shutdown(signal) {
   if (isShuttingDown) return;
   isShuttingDown = true;
-  console.log(`[${SESSION_NAME}] Menerima sinyal ${signal}, menutup bot dengan aman...`);
+  log.warn(`Menerima sinyal ${signal}, menutup bot dengan aman...`);
 
   if (reconnectTimer) {
     clearTimeout(reconnectTimer);
@@ -180,7 +219,7 @@ export async function shutdown(signal) {
       await activeClient.disconnect();
     }
   } catch (err) {
-    console.error(`[${SESSION_NAME}] Error saat disconnect:`, err?.message || err);
+    log.err(`Error saat disconnect: ${err?.message || err}`);
   }
 
   process.exit(0);
@@ -190,6 +229,6 @@ process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 
 startBot().catch((err) => {
-  console.error(`[${SESSION_NAME}] Gagal menjalankan bot:`, err?.message || err);
+  log.err(`Gagal menjalankan bot: ${err?.message || err}`);
   scheduleReconnect();
 });

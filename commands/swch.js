@@ -1,6 +1,6 @@
 import { setting } from '../setting.js';
 
-export async function handleSwch({ client, args, reply, isOwner, sender }) {
+export async function handleSwch({ client, args, reply, isOwner }) {
   if (!isOwner) return reply('Perintah ini khusus Owner/Dev.');
 
   const raw = args.join(' ').trim();
@@ -17,31 +17,10 @@ export async function handleSwch({ client, args, reply, isOwner, sender }) {
     return reply('Isi `channelId` di `setting.js` terlebih dahulu (pastikan nomor bot adalah pemilik/admin di saluran tersebut).\n\nContoh pakai:\n• `.swch Halo pengikut saluran!`');
   }
 
-  const authorJid = sender.includes('@') ? sender : `${sender}@s.whatsapp.net`;
-  const payload = {
-    groupStatusMessageV2: {
-      message: {
-        extendedTextMessage: {
-          text,
-          contextInfo: {
-            isGroupStatus: true,
-            statusAttributions: [{ type: 6, groupStatus: { authorJid } }],
-          },
-        },
-      },
-    },
-  };
-
   try {
-    if (typeof client.relayMessage === 'function') {
-      await client.relayMessage(targetCh, payload, {});
-    } else if (typeof client.sendMessage === 'function') {
-      await client.sendMessage(targetCh, payload);
-    } else {
-      return reply('Metode pengiriman status saluran tidak tersedia di client.');
-    }
-    await reply(`Status Saluran berhasil dikirim ke \`${targetCh}\`.`);
+    await client.newsletter.send(targetCh, { type: 'text', text });
+    await reply(`Pesan Saluran berhasil dikirim ke \`${targetCh}\`.`);
   } catch (err) {
-    await reply(`Gagal mengirim Status Saluran: ${err?.message || err}`);
+    await reply(`Gagal mengirim ke Saluran: ${err?.message || err}`);
   }
 }
