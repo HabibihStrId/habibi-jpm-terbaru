@@ -6,6 +6,7 @@ import { handleMenu } from './commands/menu.js';
 import { handleListGc } from './commands/listgc.js';
 import { handleJpm } from './commands/jpm.js';
 import { handlePushkontak } from './commands/pushkontak.js';
+import { handleSwgc } from './commands/swgc.js';
 
 const SESSION_NAME = process.env.SESSION_NAME || setting.botName;
 const DB_PATH = process.env.DB_PATH || './session.db';
@@ -90,6 +91,7 @@ export async function startBot() {
       if (cmd === 'listgc') return await handleListGc(ctx);
       if (cmd === 'jpm') return await handleJpm(ctx);
       if (cmd === 'pushkontak') return await handlePushkontak(ctx);
+      if (cmd === 'swgc') return await handleSwgc(ctx);
     } catch (err) {
       console.error(`[${SESSION_NAME}] Gagal memproses pesan:`, err?.message || err);
     }

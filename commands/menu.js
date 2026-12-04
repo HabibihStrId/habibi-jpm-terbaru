@@ -14,6 +14,7 @@ export async function handleMenu({ reply, prefix }) {
     `• ${p}listgc — Lihat daftar grup (Owner)`,
     `• ${p}jpm <teks> — Broadcast ke semua grup (Owner)`,
     `• ${p}pushkontak <id_gc>|<teks> — Kirim pesan ke anggota grup (Owner)`,
+    `• ${p}swgc <id_gc>|<teks> — Kirim Status Grup (Owner)`,
   ].join('\n');
 
   await reply(text);
