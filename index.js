@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import qrcode from 'qrcode-terminal';
 import { createSqliteStore } from '@zapo-js/store-sqlite';
 import { setting } from './setting.js';
@@ -10,7 +12,8 @@ import { handleSwgc } from './commands/swgc.js';
 import { handleSwch } from './commands/swch.js';
 
 const SESSION_NAME = process.env.SESSION_NAME || setting.botName;
-const DB_PATH = process.env.DB_PATH || './session.db';
+const SESSIONS_DIR = path.resolve(process.env.SESSIONS_DIR || './sessions');
+const DB_PATH = process.env.DB_PATH || path.join(SESSIONS_DIR, 'session.db');
 const PAIRING_NUMBER = process.env.PAIRING_NUMBER || (setting.loginMethod === 'pairing' ? setting.botNumber : '');
 const MAX_RECONNECT_DELAY_MS = 30_000;
 
@@ -31,10 +34,10 @@ function ts() {
 }
 
 const log = {
-  info: (msg) => console.log(`${C.gray}[${ts()}]${C.reset} ${C.cyan}INFO${C.reset}  [${SESSION_NAME}] ${msg}`),
-  ok: (msg) => console.log(`${C.gray}[${ts()}]${C.reset} ${C.green}✔${C.reset}     [${SESSION_NAME}] ${msg}`),
-  warn: (msg) => console.log(`${C.gray}[${ts()}]${C.reset} ${C.yellow}⚠${C.reset}     [${SESSION_NAME}] ${msg}`),
-  err: (msg) => console.error(`${C.gray}[${ts()}]${C.reset} ${C.red}✖${C.reset}     [${SESSION_NAME}] ${msg}`),
+  info: (msg) => console.log(`${C.gray}[${ts()}]${C.reset} ${C.cyan}INFO${C.reset}  ${msg}`),
+  ok: (msg) => console.log(`${C.gray}[${ts()}]${C.reset} ${C.green}✔${C.reset}     ${msg}`),
+  warn: (msg) => console.log(`${C.gray}[${ts()}]${C.reset} ${C.yellow}⚠${C.reset}     ${msg}`),
+  err: (msg) => console.error(`${C.gray}[${ts()}]${C.reset} ${C.red}✖${C.reset}     ${msg}`),
 };
 
 function printBanner() {
@@ -50,10 +53,12 @@ let reconnectAttempt = 0;
 let reconnectTimer = null;
 let isShuttingDown = false;
 let activeClient = null;
+let activeStore = null;
 
 export async function startBot() {
   if (isShuttingDown) return;
 
+  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
   printBanner();
   log.info('Menghubungkan ke WhatsApp...');
 
@@ -62,9 +67,25 @@ export async function startBot() {
   const waLogger = new zapo.ConsoleLogger('error');
 
   const sqlite = createSqliteStore({ path: DB_PATH });
-  const store = zapo.createStore({ backend: sqlite });
-  const client = new WaClient({ sessionId: SESSION_NAME, store }, waLogger);
+  const store = zapo.createStore({
+    backends: { sqlite },
+    providers: {
+      auth: 'sqlite',
+      signal: 'sqlite',
+      preKey: 'sqlite',
+      session: 'sqlite',
+      identity: 'sqlite',
+      senderKey: 'sqlite',
+      appState: 'sqlite',
+      messages: 'none',
+      threads: 'none',
+      contacts: 'none',
+      privacyToken: 'sqlite',
+    },
+  });
+  activeStore = store;
 
+  const client = new WaClient({ sessionId: 'default', store }, waLogger);
   activeClient = client;
 
   const usePairing = Boolean(PAIRING_NUMBER && !PAIRING_NUMBER.includes('xxxxxx'));
@@ -147,7 +168,7 @@ export async function startBot() {
       ).trim();
       if (!text) return;
 
-      const rawSender = key.participantAlt || key.participant || chatId;
+      const rawSender = key.participantAlt || key.participant || key.remoteJidAlt || chatId;
       const sender = rawSender.split('@')[0].split(':')[0];
 
       const prefix = setting.prefixes.find((p) => text.startsWith(p));
@@ -217,6 +238,9 @@ export async function shutdown(signal) {
   try {
     if (activeClient && typeof activeClient.disconnect === 'function') {
       await activeClient.disconnect();
+    }
+    if (activeStore && typeof activeStore.destroy === 'function') {
+      await activeStore.destroy();
     }
   } catch (err) {
     log.err(`Error saat disconnect: ${err?.message || err}`);

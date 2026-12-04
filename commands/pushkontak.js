@@ -31,8 +31,10 @@ export async function handlePushkontak({ client, args, reply, sendText, isOwner,
   let success = 0;
   let failed = 0;
   for (const p of participants) {
-    const jid = p.phoneNumber || p.jid;
-    if (!jid || jid.includes(setting.botNumber)) continue;
+    let jid = p.phoneNumber || p.jid;
+    if (!jid) continue;
+    if (!jid.includes('@')) jid = `${jid}@s.whatsapp.net`;
+    if (jid.includes(setting.botNumber)) continue;
     try {
       await sendText(jid, message);
       success += 1;
