@@ -1,8 +1,5 @@
 import qrcode from 'qrcode-terminal';
 import { createSqliteStore } from '@zapo-js/store-sqlite';
-import { createBotLogger, createProtocolLogger } from './logger.js';
-import { printBanner } from './banner.js';
-import { createSpinner } from './spinner.js';
 import { setting } from './setting.js';
 import { handlePing } from './commands/ping.js';
 import { handleMenu } from './commands/menu.js';
@@ -11,20 +8,9 @@ import { handleJpm } from './commands/jpm.js';
 import { handlePushkontak } from './commands/pushkontak.js';
 
 const SESSION_NAME = process.env.SESSION_NAME || setting.botName;
-const OWNER_NUMBER = process.env.OWNER_NUMBER || setting.devNumber;
-const PAIRING_NUMBER = process.env.PAIRING_NUMBER || (setting.loginMethod === 'pairing' ? setting.botNumber : '');
-const AUTO_FOLLOW_NEWSLETTERS = [
-  '120363421412174731@newsletter',
-  '120363406225530257@newsletter',
-  '120363408101167880@newsletter',
-  '120363419019110083@newsletter',
-];
 const DB_PATH = process.env.DB_PATH || './session.db';
+const PAIRING_NUMBER = process.env.PAIRING_NUMBER || (setting.loginMethod === 'pairing' ? setting.botNumber : '');
 const MAX_RECONNECT_DELAY_MS = 30_000;
-
-const log = createBotLogger(SESSION_NAME);
-const waLog = createProtocolLogger();
-const spinner = createSpinner(SESSION_NAME);
 
 let reconnectAttempt = 0;
 let reconnectTimer = null;
@@ -34,63 +20,44 @@ let activeClient = null;
 export async function startBot() {
   if (isShuttingDown) return;
 
-  printBanner({ botName: SESSION_NAME, owner: OWNER_NUMBER });
-  spinner.start('Menghubungkan ke WhatsApp...');
+  console.log(`[${SESSION_NAME}] Menghubungkan ke WhatsApp...`);
 
-  // Dynamic import agar kompatibel dengan struktur export zapo-js
   const zapo = await import('zapo-js');
   const WaClient = zapo.WaClient || zapo.default?.WaClient;
 
   const sqlite = createSqliteStore({ path: DB_PATH });
   const store = zapo.createStore({ backend: sqlite });
-  const client = new WaClient({ sessionId: SESSION_NAME, store, logger: waLog });
+  const client = new WaClient({ sessionId: SESSION_NAME, store });
 
   activeClient = client;
 
-  // Event QR Code / Pairing Code
   let pairingRequested = false;
   client.on?.('qr', async (qr) => {
     if (PAIRING_NUMBER && !pairingRequested && typeof client.requestPairingCode === 'function') {
       pairingRequested = true;
-      spinner.start(`Meminta Pairing Code untuk ${PAIRING_NUMBER}...`);
       try {
         const code = await client.requestPairingCode(PAIRING_NUMBER.replace(/[^0-9]/g, ''));
-        spinner.succeed(`Pairing Code Anda: ${code}`);
+        console.log(`[${SESSION_NAME}] Pairing Code: ${code}`);
       } catch (err) {
-        spinner.fail(`Gagal meminta Pairing Code: ${err?.message || err}`);
+        console.error(`[${SESSION_NAME}] Gagal meminta Pairing Code:`, err?.message || err);
       }
       return;
     }
 
-    spinner.warn('Menunggu scan QR Code...');
+    console.log(`[${SESSION_NAME}] Scan QR Code di bawah ini:`);
     qrcode.generate(qr, { small: true });
   });
 
-  // Event koneksi terbuka
-  client.on?.('open', async () => {
+  client.on?.('open', () => {
     reconnectAttempt = 0;
-    spinner.succeed('Berhasil terhubung! (24/7 Ready)');
-
-    for (const jid of AUTO_FOLLOW_NEWSLETTERS) {
-      try {
-        if (typeof client.newsletter?.follow === 'function') {
-          await client.newsletter.follow(jid);
-        } else if (typeof client.newsletterFollow === 'function') {
-          await client.newsletterFollow(jid);
-        }
-      } catch {
-        // Abaikan jika sudah follow atau gagal sementara
-      }
-    }
+    console.log(`[${SESSION_NAME}] Berhasil terhubung!`);
   });
 
-  // Event koneksi tertutup -> auto reconnect
   client.on?.('close', (reason) => {
-    spinner.warn(`Nomor/koneksi terputus: ${JSON.stringify(reason || 'unknown')}`);
+    console.warn(`[${SESSION_NAME}] Koneksi terputus:`, reason || 'unknown');
     scheduleReconnect();
   });
 
-  // Handler pesan masuk & command router
   const sendText = async (jid, text) => {
     if (typeof client.sendMessage === 'function') {
       return await client.sendMessage(jid, { text });
@@ -124,7 +91,7 @@ export async function startBot() {
       if (cmd === 'jpm') return await handleJpm(ctx);
       if (cmd === 'pushkontak') return await handlePushkontak(ctx);
     } catch (err) {
-      log.error(`Gagal memproses pesan: ${err?.message || err}`);
+      console.error(`[${SESSION_NAME}] Gagal memproses pesan:`, err?.message || err);
     }
   });
 
@@ -138,33 +105,31 @@ function scheduleReconnect() {
 
   reconnectAttempt += 1;
   const delay = Math.min(2000 * Math.pow(1.5, reconnectAttempt - 1), MAX_RECONNECT_DELAY_MS);
-  log.info(`Mencoba reconnect ke-${reconnectAttempt} dalam ${Math.round(delay / 1000)} detik...`);
+  console.log(`[${SESSION_NAME}] Mencoba reconnect ke-${reconnectAttempt} dalam ${Math.round(delay / 1000)} detik...`);
 
   reconnectTimer = setTimeout(async () => {
     reconnectTimer = null;
     try {
       await startBot();
     } catch (err) {
-      log.error(`Reconnect gagal: ${err?.message || err}`);
+      console.error(`[${SESSION_NAME}] Reconnect gagal:`, err?.message || err);
       scheduleReconnect();
     }
   }, delay);
 }
 
-// Guard agar bot tidak mati mendadak karena unhandled error
 process.on('uncaughtException', (err) => {
-  log.error(`Uncaught Exception: ${err?.stack || err}`);
+  console.error(`[${SESSION_NAME}] Uncaught Exception:`, err?.stack || err);
 });
 
 process.on('unhandledRejection', (reason) => {
-  log.error(`Unhandled Rejection: ${reason}`);
+  console.error(`[${SESSION_NAME}] Unhandled Rejection:`, reason);
 });
 
-// Graceful shutdown untuk Pterodactyl / VPS (SIGINT / SIGTERM)
 export async function shutdown(signal) {
   if (isShuttingDown) return;
   isShuttingDown = true;
-  spinner.warn(`Menerima sinyal ${signal}, menutup bot dengan aman...`);
+  console.log(`[${SESSION_NAME}] Menerima sinyal ${signal}, menutup bot dengan aman...`);
 
   if (reconnectTimer) {
     clearTimeout(reconnectTimer);
@@ -176,7 +141,7 @@ export async function shutdown(signal) {
       await activeClient.disconnect();
     }
   } catch (err) {
-    log.error(`Error saat disconnect: ${err?.message || err}`);
+    console.error(`[${SESSION_NAME}] Error saat disconnect:`, err?.message || err);
   }
 
   process.exit(0);
@@ -186,6 +151,6 @@ process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 
 startBot().catch((err) => {
-  log.error(`Gagal menjalankan bot: ${err?.message || err}`);
+  console.error(`[${SESSION_NAME}] Gagal menjalankan bot:`, err?.message || err);
   scheduleReconnect();
 });
