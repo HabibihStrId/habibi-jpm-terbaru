@@ -34,7 +34,7 @@ export async function startBot() {
   activeClient = client;
 
   let pairingRequested = false;
-  client.on?.('qr', async (qr) => {
+  const handleQrOrPairing = async (qr) => {
     if (PAIRING_NUMBER && !pairingRequested) {
       pairingRequested = true;
       try {
@@ -49,9 +49,14 @@ export async function startBot() {
       return;
     }
 
-    console.log(`[${SESSION_NAME}] Scan QR Code di bawah ini:`);
-    qrcode.generate(qr, { small: true });
-  });
+    if (qr) {
+      console.log(`[${SESSION_NAME}] Scan QR Code di bawah ini:`);
+      qrcode.generate(qr, { small: true });
+    }
+  };
+
+  client.on?.('qr', handleQrOrPairing);
+  client.on?.('auth.qr', handleQrOrPairing);
 
   client.on?.('open', () => {
     reconnectAttempt = 0;
@@ -117,7 +122,13 @@ export async function startBot() {
   });
 
   if (typeof client.connect === 'function') {
-    await client.connect();
+    const connectPromise = client.connect();
+    if (PAIRING_NUMBER) {
+      setTimeout(() => {
+        if (!pairingRequested) handleQrOrPairing(null);
+      }, 3000);
+    }
+    await connectPromise;
   }
 }
 
