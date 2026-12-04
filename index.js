@@ -35,10 +35,13 @@ export async function startBot() {
 
   let pairingRequested = false;
   client.on?.('qr', async (qr) => {
-    if (PAIRING_NUMBER && !pairingRequested && typeof client.requestPairingCode === 'function') {
+    if (PAIRING_NUMBER && !pairingRequested) {
       pairingRequested = true;
       try {
-        const code = await client.requestPairingCode(PAIRING_NUMBER.replace(/[^0-9]/g, ''));
+        const cleanNum = PAIRING_NUMBER.replace(/[^0-9]/g, '');
+        const code = typeof client.auth?.requestPairingCode === 'function'
+          ? await client.auth.requestPairingCode(cleanNum)
+          : await client.requestPairingCode?.(cleanNum);
         console.log(`[${SESSION_NAME}] Pairing Code: ${code}`);
       } catch (err) {
         console.error(`[${SESSION_NAME}] Gagal meminta Pairing Code:`, err?.message || err);
