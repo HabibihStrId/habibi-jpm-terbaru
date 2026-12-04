@@ -2,10 +2,10 @@
   "name": "zapo-bot",
   "version": "1.0.0",
   "description": "WhatsApp Bot menggunakan zapo-js dengan custom logger untuk Pterodactyl/VPS dan auto-reconnect 24/7",
-  "main": "src/index.js",
+  "main": "index.js",
   "type": "module",
   "scripts": {
-    "start": "node src/index.js"
+    "start": "node index.js"
   },
   "dependencies": {
     "@zapo-js/store-sqlite": "latest",
