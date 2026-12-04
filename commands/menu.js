@@ -1,6 +1,12 @@
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { setting } from '../setting.js';
 
-export async function handleMenu({ reply, prefix }) {
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const MENU_IMAGE_PATH = path.resolve(__dirname, '../assets/menu.jpg');
+
+export async function handleMenu({ client, chatId, reply, prefix }) {
   const p = prefix || setting.prefixes[0];
   const text = [
     `*${setting.botName}*`,
@@ -16,6 +22,15 @@ export async function handleMenu({ reply, prefix }) {
     `• ${p}pushkontak <id_gc>|<teks> — Kirim pesan ke anggota grup (Owner)`,
     `• ${p}swgc <id_gc>|<teks> — Kirim Status Grup (Owner)`,
   ].join('\n');
+
+  if (fs.existsSync(MENU_IMAGE_PATH) && typeof client?.sendMessage === 'function') {
+    try {
+      const image = fs.readFileSync(MENU_IMAGE_PATH);
+      return await client.sendMessage(chatId, { image, caption: text });
+    } catch {
+      // Fallback ke teks biasa jika gagal kirim gambar
+    }
+  }
 
   await reply(text);
 }
