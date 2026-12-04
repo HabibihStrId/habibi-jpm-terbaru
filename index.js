@@ -7,6 +7,7 @@ import { handleListGc } from './commands/listgc.js';
 import { handleJpm } from './commands/jpm.js';
 import { handlePushkontak } from './commands/pushkontak.js';
 import { handleSwgc } from './commands/swgc.js';
+import { handleSwch } from './commands/swch.js';
 
 const SESSION_NAME = process.env.SESSION_NAME || setting.botName;
 const DB_PATH = process.env.DB_PATH || './session.db';
@@ -59,9 +60,23 @@ export async function startBot() {
     scheduleReconnect();
   });
 
-  const sendText = async (jid, text) => {
+  const verifiedQuoted = setting.useVerifiedQuote
+    ? {
+        key: {
+          fromMe: false,
+          participant: '0@s.whatsapp.net',
+          remoteJid: 'status@broadcast',
+        },
+        message: {
+          conversation: `${setting.botName} ✓`,
+        },
+      }
+    : undefined;
+
+  const sendText = async (jid, text, options = {}) => {
+    const content = { text, ...options };
     if (typeof client.sendMessage === 'function') {
-      return await client.sendMessage(jid, { text });
+      return await client.sendMessage(jid, content, verifiedQuoted ? { quoted: verifiedQuoted } : undefined);
     }
     if (typeof client.message?.sendText === 'function') {
       return await client.message.sendText(jid, text);
@@ -92,6 +107,7 @@ export async function startBot() {
       if (cmd === 'jpm') return await handleJpm(ctx);
       if (cmd === 'pushkontak') return await handlePushkontak(ctx);
       if (cmd === 'swgc') return await handleSwgc(ctx);
+      if (cmd === 'swch') return await handleSwch(ctx);
     } catch (err) {
       console.error(`[${SESSION_NAME}] Gagal memproses pesan:`, err?.message || err);
     }

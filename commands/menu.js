@@ -21,6 +21,7 @@ export async function handleMenu({ client, chatId, reply, prefix }) {
     `• ${p}jpm <teks> — Broadcast ke semua grup (Owner)`,
     `• ${p}pushkontak <id_gc>|<teks> — Kirim pesan ke anggota grup (Owner)`,
     `• ${p}swgc <id_gc>|<teks> — Kirim Status Grup (Owner)`,
+    `• ${p}swch <teks> — Kirim Status Saluran (Owner)`,
   ].join('\n');
 
   if (fs.existsSync(MENU_IMAGE_PATH) && typeof client?.sendMessage === 'function') {
